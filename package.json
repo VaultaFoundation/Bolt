@@ -1,0 +1,31 @@
+{
+  "name": "@vaulta/bolt",
+  "version": "2.0.0",
+  "main": "src/index.js",
+  "bin": {
+    "bolt": "./src/index.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@vaulta/vert": "^1.2.3",
+    "@wharfkit/contract": "^1.2.1",
+    "@wharfkit/session": "^1.6.0",
+    "@wharfkit/transact-plugin-resource-provider": "^1.1.2",
+    "@wharfkit/wallet-plugin-privatekey": "^1.1.0",
+    "axios": "^1.11.0",
+    "commander": "^14.0.0",
+    "dotenv": "^16.6.1",
+    "figlet": "^1.7.0",
+    "glob": "^10.4.5",
+    "mocha": "^10.2.0",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/chai": "^4.3.11",
+    "@types/mocha": "^10.0.6",
+    "@types/node": "^20.10.8",
+    "chai": "^5.0.0",
+    "ts-node": "^10.7.0",
+    "typescript": "^5.3.3"
+  }
+}

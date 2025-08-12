@@ -1,0 +1,6 @@
+.idea
+.vscode
+tester/
+node_modules/
+bun.lock
+
