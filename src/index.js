@@ -138,7 +138,6 @@ const buildLocally = async (options = {}) => {
         return null;
     }
 
-    try { fs.rmSync(`build`, { recursive: true, force: true }); } catch (error) {}
     try { fs.mkdirSync(`build`, { recursive: true }); } catch (error) {}
     const potentialContracts = files.filter((x) => x.name.endsWith(".cpp")).filter(file => {
         const contractName = findContractName(file);
@@ -169,7 +168,9 @@ const buildLocally = async (options = {}) => {
             if(options.verbose) execSync(command, { stdio: 'inherit' })
             else execSync(command, { stdio: 'ignore' });
         } catch (error) {
-            process.exit(error.status || 1);
+            console.error(`Error building contract ${contractName} from file ${file.name}`);
+            console.error(error);
+            process.exit(1);
         }
 
         const fileSize = fs.statSync(`${out_path}${rawName}.wasm`).size;
