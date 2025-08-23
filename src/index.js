@@ -142,7 +142,12 @@ const buildLocally = async (options = {}) => {
     const potentialContracts = files.filter((x) => x.name.endsWith(".cpp")).filter(file => {
         const contractName = findContractName(file);
         if(!options.contract) return true;
-        return contractName === options.contract || file.name.includes(options.contract);
+        let contractPath = file.path ? `${file.path}${file.name}` : file.name;
+        contractPath = contractPath.replace(/\\/g, '-').replace(/\//g, '-');
+        const optionPath = options.contract.replace(/\\/g, '-').replace(/\//g, '-');
+
+        // matches contract name, contract filename, or contract path
+        return contractName === options.contract || file.name.includes(options.contract) || contractPath.includes(optionPath);
     });
     for(const file of potentialContracts){
         const contractName = findContractName(file);
@@ -524,10 +529,15 @@ program.command("test")
             await build();
         }
 
+        require('ts-node').register({
+            transpileOnly: true, // Faster, skips type-checking
+        });
+
         const mocha = new Mocha({
             timeout: 10000,
             color: true,
         });
+        mocha.require = ['ts-node/register'];
 
         let glob = "tests/**/*.spec.{ts,js}";
         if(options.test){
