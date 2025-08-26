@@ -85,6 +85,104 @@ program.command("scaffold <type(contract|test|deployment)> <name|network> [optio
         }
     })
 
+const buildLocally = async (options = {}) => {
+    const files = globSync("contracts/**/*.{cpp,c,h,hpp}").map(filepath => {
+        const fileinfo = path.parse(filepath);
+        const content = fs.readFileSync(filepath).toString();
+        let filePath = fileinfo.dir.replace(/\\/g,"/");
+        if(filePath.startsWith('/')) filePath = filePath.substring(1);
+        if(filePath.length && !filePath.endsWith('/')) filePath += '/';
+        return {
+            name: fileinfo.base,
+            path: filePath,
+            content,
+        }
+    })
+
+    const findContractName = (file) => {
+        try {
+            const find = (_file) => {
+                const byContractWord = _file.content.match(/\bCONTRACT\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*public\s+contract\s*\{/);
+                if(_file.content.includes('//contractName:')){
+                    return _file.content.split("//contractName:")[1].split("\n")[0].trim();
+                }
+                else if(_file.content.includes('// contractName:')){
+                    return _file.content.split("// contractName:")[1].split("\n")[0].trim();
+                }
+                else if(byContractWord){
+                    return byContractWord[1].trim();
+                }
+                else if(_file.content.includes('[[eosio::contract]]')) {
+                    return _file.content.split(`[[eosio::contract]]`)[1].split(":")[0].trim();
+                }
+                else if(_file.content.includes('[[eosio::contract(')) {
+                    return _file.content.split(`[[eosio::contract("`)[1].split(`")]]`)[0].trim();
+                }
+            }
+
+            const found = find(file);
+            if(found) return found;
+
+            // nothing found in the cpp files, so let's try to find an hpp file with the same name and check that
+            const hppFileName = file.name.replace(".entry.cpp", ".hpp").replace(".cpp", ".hpp");
+            const hppFile = files.find((x) => x.name === hppFileName);
+            if(hppFile) {
+                const foundInHpp = find(hppFile);
+                if(foundInHpp) return foundInHpp;
+            }
+        } catch (error) {
+            console.error("Error splitting file", error, file.name);
+            return null;
+        }
+
+        return null;
+    }
+
+    try { fs.mkdirSync(`build`, { recursive: true }); } catch (error) {}
+    const potentialContracts = files.filter((x) => x.name.endsWith(".cpp")).filter(file => {
+        const contractName = findContractName(file);
+        if(!options.contract) return true;
+        let contractPath = file.path ? `${file.path}${file.name}` : file.name;
+        contractPath = contractPath.replace(/\\/g, '-').replace(/\//g, '-');
+        const optionPath = options.contract.replace(/\\/g, '-').replace(/\//g, '-');
+
+        // matches contract name, contract filename, or contract path
+        return contractName === options.contract || file.name.includes(options.contract) || contractPath.includes(optionPath);
+    });
+    for(const file of potentialContracts){
+        const contractName = findContractName(file);
+        if(!contractName){
+            console.error("Could not find contract name in file", file.name);
+            throw new Error(`Could not find contract name in file ${file.name}`);
+        }
+        console.log('---------------------------------------');
+        console.log(`Building contract: ${contractName} from file: ${file.name}`);
+
+        const rawName = file.name.replace('.cpp', '').replace('.entry', '');
+        const opts = `--no-missing-ricardian-clause --abigen --contract=${contractName}`;
+        const includes = `${globSync(`${file.path}**/include/`).map(x => `-I ${x}`).join(' ')}`
+        const out_path = options.directories ? `build/${file.path}` : `build/`;
+        if(options.directories){
+            try { fs.mkdirSync(`build/${file.path}`, { recursive: true }); } catch (error) {}
+        }
+        const in_out = `-o ${out_path}${rawName}.wasm ${file.path}${file.name}`;
+        const optimization = `-O ${options.optimization || 1}`
+        const command = `cdt-cpp ${opts} ${includes} ${in_out} ${optimization}`;
+
+        try {
+            if(options.verbose) execSync(command, { stdio: 'inherit' })
+            else execSync(command, { stdio: 'ignore' });
+        } catch (error) {
+            console.error(`Error building contract ${contractName} from file ${file.name}`);
+            console.error(error);
+            process.exit(1);
+        }
+
+        const fileSize = fs.statSync(`${out_path}${rawName}.wasm`).size;
+        console.log(`Built contract: ${out_path}${rawName}.wasm (${fileSize} bytes / ${parseFloat(fileSize / 1024).toFixed(1)} KB)`);
+    }
+}
+
 const build = async () => {
     console.log("Building contracts");
     const projectFiles = globSync("contracts/**/*.{cpp,c,h,hpp}").map(filepath => {
@@ -136,8 +234,17 @@ const build = async () => {
 
 program.command("build")
     .description("Builds all contracts")
-    .action(async () => {
-        await build();
+    .option("-l, --local", "Use local CDT (must have cdt-cpp on PATH)")
+    .option("-c, --contract <name>", "(local-only) Specify a single contract to build")
+    .option("-o, --optimization <level>", "(local-only) Specify an optimization level (0-3, default: 1)", "1")
+    .option("-d, --directories", "(local-only) Keep directories in the build structure")
+    .option("-v, --verbose", "(local-only) Show verbose output")
+    .action(async (options) => {
+        if(options.local){
+            await buildLocally(options);
+        } else {
+            await build();
+        }
     })
 
 program.command("deploy <network>")
@@ -422,10 +529,15 @@ program.command("test")
             await build();
         }
 
+        require('ts-node').register({
+            transpileOnly: true, // Faster, skips type-checking
+        });
+
         const mocha = new Mocha({
             timeout: 10000,
             color: true,
         });
+        mocha.require = ['ts-node/register'];
 
         let glob = "tests/**/*.spec.{ts,js}";
         if(options.test){
